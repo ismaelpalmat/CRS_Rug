@@ -29,7 +29,7 @@ bl_info = {
     "category": "Add Mesh",
 }
 
-GROUP_EMBROIDERY = "Cross-Stitch Rug Embroidery v2"
+GROUP_EMBROIDERY = "Cross-Stitch Rug Embroidery v3"
 MOD_PHYSICS = "Rug Physics"
 MOD_EMBROIDERY = "Rug Embroidery"
 OBJECT_NAME = "Cross-Stitch Rug"
@@ -464,9 +464,6 @@ def _stitch_leg(tree, start, end, peak, sink, radius_socket, width_factor=1.0):
 
     taper = _m(tree, 'SUBTRACT', 1.0, _m(tree, 'MULTIPLY', 0.58, c2))
     final_rad = _m(tree, 'MULTIPLY', _m(tree, 'MULTIPLY', radius_socket, width_factor), taper)
-    set_rad = tree.nodes.new("GeometryNodeSetCurveRadius")
-    tree.links.new(curve, set_rad.inputs["Curve"])
-    tree.links.new(final_rad, set_rad.inputs["Radius"])
 
     profile = tree.nodes.new("GeometryNodeCurvePrimitiveCircle")
     profile.inputs["Resolution"].default_value = 12
@@ -474,8 +471,10 @@ def _stitch_leg(tree, start, end, peak, sink, radius_socket, width_factor=1.0):
 
     tube = tree.nodes.new("GeometryNodeCurveToMesh")
     tube.inputs["Fill Caps"].default_value = True
-    tree.links.new(set_rad.outputs["Curve"], tube.inputs["Curve"])
+    tree.links.new(curve, tube.inputs["Curve"])
     tree.links.new(profile.outputs["Curve"], tube.inputs["Profile Curve"])
+    # Blender 5.3: Curve to Mesh scales the profile with "Scale", not the spline radius.
+    tree.links.new(final_rad, tube.inputs["Scale"])
 
     flatten = tree.nodes.new("GeometryNodeTransform")
     flatten.inputs["Scale"].default_value = (1.0, 1.0, 0.65)
@@ -974,56 +973,73 @@ def create_rug(context):
     return ob
 
 
+def _scene_rugs(context):
+    return [ob for ob in context.scene.objects if MOD_EMBROIDERY in ob.modifiers]
+
+
 def _update_base_mesh(self, context):
-    ob = context.active_object
-    if ob is not None and MOD_PHYSICS in ob.modifiers and isinstance(ob.data, bpy.types.Mesh):
-        img = self.image
-        if img is not None and img.size[0] > 0 and img.size[1] > 0:
-            _build_rug_mesh(ob.data, self, img.size[0], img.size[1])
-            _configure_stiff_cloth(ob.modifiers[MOD_PHYSICS], self.use_physics, self.stiffness, len(ob.data.vertices))
-            if MOD_EMBROIDERY in ob.modifiers:
-                mod_e = ob.modifiers[MOD_EMBROIDERY]
-                if mod_e.node_group is not None:
-                    _set_inputs(mod_e, mod_e.node_group, {
-                        "Stitches Width": img.size[0],
-                        "Stitches Length": img.size[1],
-                        "Pattern": _active_pattern(self),
-                        "Thickness": self.thickness / 1000.0,
-                    })
-            ob.update_tag()
+    img = self.image
+    if img is None or img.size[0] == 0 or img.size[1] == 0:
+        return
+    rugs = _scene_rugs(context)
+    if not rugs:
+        return
+    pattern = _active_pattern(self)
+    for ob in rugs:
+        if not isinstance(ob.data, bpy.types.Mesh):
+            continue
+        _build_rug_mesh(ob.data, self, img.size[0], img.size[1])
+        mod_phys = ob.modifiers.get(MOD_PHYSICS)
+        if mod_phys is not None:
+            _configure_stiff_cloth(mod_phys, self.use_physics, self.stiffness, len(ob.data.vertices))
+        mod_emb = ob.modifiers.get(MOD_EMBROIDERY)
+        if mod_emb is not None and mod_emb.node_group is not None:
+            _set_inputs(mod_emb, mod_emb.node_group, {
+                "Stitches Width": img.size[0],
+                "Stitches Length": img.size[1],
+                "Pattern": pattern,
+                "Thickness": self.thickness / 1000.0,
+            })
+        ob.update_tag()
 
 
 def _update_physics(self, context):
-    ob = context.active_object
-    if ob is not None and MOD_PHYSICS in ob.modifiers:
-        num_verts = len(ob.data.vertices) if isinstance(ob.data, bpy.types.Mesh) else 40000
-        _configure_stiff_cloth(ob.modifiers[MOD_PHYSICS], self.use_physics, self.stiffness, num_verts)
+    for ob in _scene_rugs(context):
+        mod_phys = ob.modifiers.get(MOD_PHYSICS)
+        if mod_phys is not None:
+            num_verts = len(ob.data.vertices) if isinstance(ob.data, bpy.types.Mesh) else 40000
+            _configure_stiff_cloth(mod_phys, self.use_physics, self.stiffness, num_verts)
 
 
 def _update_embroidery(self, context):
-    ob = context.active_object
-    if ob is not None and MOD_EMBROIDERY in ob.modifiers:
-        mod = ob.modifiers[MOD_EMBROIDERY]
-        if mod.node_group is not None:
-            _set_inputs(mod, mod.node_group, {
-                "Yarn Radius": _yarn_radius(self.yarn_type),
-                "Edge Style": _edge_style_index(self.edge_style),
-                "Edge Match Pattern": self.edge_color_mode == 'MATCH_PATTERN',
-                "Edge Wool Color": self.edge_wool_color,
-                "Edge Stitch Spacing": self.edge_stitch_spacing / 1000.0,
-                "Thickness": self.thickness / 1000.0,
-                "Ignore Background": self.ignore_background,
-                "Background Color": self.background_color,
-            })
+    values = {
+        "Yarn Radius": _yarn_radius(self.yarn_type),
+        "Edge Style": _edge_style_index(self.edge_style),
+        "Edge Match Pattern": self.edge_color_mode == 'MATCH_PATTERN',
+        "Edge Wool Color": self.edge_wool_color,
+        "Edge Stitch Spacing": self.edge_stitch_spacing / 1000.0,
+        "Thickness": self.thickness / 1000.0,
+        "Ignore Background": self.ignore_background,
+        "Background Color": self.background_color,
+    }
+    for ob in _scene_rugs(context):
+        mod = ob.modifiers.get(MOD_EMBROIDERY)
+        if mod is not None and mod.node_group is not None:
+            _set_inputs(mod, mod.node_group, values)
             ob.update_tag()
 
 
 def _update_pattern(self, context):
-    ob = context.active_object
-    if ob is not None and MOD_EMBROIDERY in ob.modifiers:
-        mod = ob.modifiers[MOD_EMBROIDERY]
-        if mod.node_group is not None and self.image is not None:
-            _set_inputs(mod, mod.node_group, {"Pattern": _active_pattern(self)})
+    if self.image is None:
+        return
+    rugs = _scene_rugs(context)
+    if not rugs:
+        return
+    pattern = _active_pattern(self)
+    for ob in rugs:
+        mod = ob.modifiers.get(MOD_EMBROIDERY)
+        if mod is not None and mod.node_group is not None:
+            _set_inputs(mod, mod.node_group, {"Pattern": pattern})
             ob.update_tag()
 
 

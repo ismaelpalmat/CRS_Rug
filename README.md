@@ -33,7 +33,7 @@ Or open the file in Blender's Text Editor and press *Run Script*; the panel stay
 6. Choose the **Edge Binding**, the **Edge Color** (custom or from the pattern) and the edge stitch pitch.
 7. Turn on **Simulate Physics (Stiff Cloth)** if you want the rug to settle onto a floor or furniture.
 8. Hit **Create Rug**. It appears at the 3D cursor as a flat slab.
-9. To simulate, play the timeline. When the rug is where you want it, hit **Freeze Pose (Apply Physics)**. Freezing before simulating bakes the flat starting shape.
+9. To simulate, play the timeline. When the rug is where you want it, hit **Freeze Pose (Apply Physics)**. Freezing before simulating bakes the flat starting shape; changing the size after freezing rebuilds the flat base.
 
 The panel keeps showing the stitch size in cm and mm. Below 1.5 mm, the create button greys out and suggests fewer pixels or a bigger rug.
 
@@ -57,7 +57,7 @@ Two procedural materials, *Rug Wool Stitch* and *Rug Canvas Backing*. No externa
 | Path | What it is |
 |---|---|
 | `CRS_Rug.py` | The add-on, in one file |
-| `tests/` | Automatic check and test renders |
+| `tests/` | Automatic geometry check |
 | `patterns/` | Example patterns |
 | `LICENSE` | GPL-2.0-or-later |
 
